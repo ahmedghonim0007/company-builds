@@ -36,7 +36,15 @@ class SabhaApp extends StatelessWidget {
           child: child!,
         );
       },
-      home: const SabhaHomeScreen(),
+      home: Uri.base.queryParameters['screen'] == 'settings'
+          ? SettingsScreen(
+              vibrationEnabled: true,
+              target: 33,
+              onVibrationChanged: (_) {},
+              onTargetChanged: (_) {},
+              onResetAll: () {},
+            )
+          : const SabhaHomeScreen(),
     );
   }
 }
