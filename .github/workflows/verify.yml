@@ -43,6 +43,10 @@ jobs:
           rm -f /tmp/unitycheck/Class1.cs
           cp work/UnityStubs.cs work/Hero.cs /tmp/unitycheck/ 2>/dev/null || true
           cd /tmp/unitycheck && dotnet build -v q --nologo 2>&1 | tail -8
+      - uses: subosito/flutter-action@v2
+        if: ${{ inputs.kind == 'flutter' }}
+        with:
+          channel: stable
       - name: Flutter analyze + build APK (from app/ folder)
         if: ${{ inputs.kind == 'flutter' }}
         run: |
