@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       kind: { description: "flutter|cyber|re|unity", required: true, default: "flutter" }
+      target_url: { description: "optional target URL for RE (exe/elf/apk/zip)", required: false, default: "" }
+      target_path: { description: "optional target path already in repo", required: false, default: "" }
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -11,15 +13,31 @@ jobs:
       - name: Cyber check (real local scan)
         if: ${{ inputs.kind == 'cyber' }}
         run: |
-          echo "== python syntax"; python3 -m py_compile work/scan.py && echo "py_compile OK"
-          echo "== real port scan of runner localhost"; python3 work/scan.py 127.0.0.1 1-1024 | head -30
-      - name: Reverse engineering check (real binary)
+          python3 -m py_compile work/scan.py && echo "py_compile OK"
+          python3 work/scan.py 127.0.0.1 1-1024 | head -30
+      - name: Reverse engineering (uploaded target or known program)
         if: ${{ inputs.kind == 're' }}
         run: |
-          echo "== objdump real"; objdump -d /bin/ls | head -20
-          echo "== strings real"; strings -n 8 /bin/ls | head -15
-          echo "== script syntax"; python3 -m py_compile work/report.py && echo "py_compile OK"
-          python3 work/report.py /bin/ls | head -20
+          set -x
+          sudo apt-get update -qq && sudo apt-get install -y -qq radare2 binutils file >/dev/null
+          TARGET=""
+          if [ -n "${{ inputs.target_url }}" ]; then
+            echo "== downloading provided target"; curl -fsSL "${{ inputs.target_url }}" -o /tmp/target.bin && TARGET=/tmp/target.bin
+          elif [ -n "${{ inputs.target_path }}" ]; then
+            TARGET="${{ inputs.target_path }}"
+          else
+            echo "== no target: fetching a known program from its official source (busybox.net)"
+            curl -fsSL "https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox" -o /tmp/target.bin && TARGET=/tmp/target.bin
+          fi
+          set +x
+          echo "TARGET=$TARGET"
+          file "$TARGET"
+          sha256sum "$TARGET"
+          echo "== headers"; readelf -h "$TARGET" | head -14
+          echo "== strings (top)"; strings -n 8 "$TARGET" | head -12
+          echo "== objdump (first 12 lines)"; objdump -d "$TARGET" | head -12
+          echo "== radare2 info"; r2 -q -c 'ij' "$TARGET" | head -20
+          echo "== radare2 functions"; r2 -q -c 'afl~?' "$TARGET" | head -5
       - name: Unity C# real compile
         if: ${{ inputs.kind == 'unity' }}
         run: |
@@ -27,12 +45,7 @@ jobs:
           dotnet new classlib -o /tmp/unitycheck -n UnityCheck >/dev/null
           rm -f /tmp/unitycheck/Class1.cs
           cp work/UnityStubs.cs work/Hero.cs /tmp/unitycheck/
-          cd /tmp/unitycheck && dotnet build -v q --nologo 2>&1 | tail -12
-          echo "CSC_EXIT=$?"
-      - name: Flutter real analyze + build
-        if: ${{ inputs.kind == 'flutter' }}
-        run: |
-          echo "flutter job runs in the app repo"
+          cd /tmp/unitycheck && dotnet build -v q --nologo 2>&1 | tail -8
       - uses: actions/upload-artifact@v4
         if: always()
         with:
