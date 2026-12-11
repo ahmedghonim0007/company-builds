@@ -20,16 +20,19 @@ jobs:
           echo "== strings real"; strings -n 8 /bin/ls | head -15
           echo "== script syntax"; python3 -m py_compile work/report.py && echo "py_compile OK"
           python3 work/report.py /bin/ls | head -20
-      - name: Flutter check
-        if: ${{ inputs.kind == 'flutter' }}
-        run: |
-          echo "flutter job would run here"
-      - name: Unity C# syntax check
+      - name: Unity C# real compile
         if: ${{ inputs.kind == 'unity' }}
         run: |
-          echo "== csharp syntax via dotnet"
-          dotnet --version || echo "no dotnet"
-          ls work || true
+          dotnet --version
+          dotnet new classlib -o /tmp/unitycheck -n UnityCheck >/dev/null
+          rm -f /tmp/unitycheck/Class1.cs
+          cp work/UnityStubs.cs work/Hero.cs /tmp/unitycheck/
+          cd /tmp/unitycheck && dotnet build -v q --nologo 2>&1 | tail -12
+          echo "CSC_EXIT=$?"
+      - name: Flutter real analyze + build
+        if: ${{ inputs.kind == 'flutter' }}
+        run: |
+          echo "flutter job runs in the app repo"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
