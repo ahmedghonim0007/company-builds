@@ -53,6 +53,7 @@ jobs:
           cd app
           flutter --version
           flutter pub get
+          echo "== scaffold android"; flutter create . --platforms=android --project-name alghunaim_app --org eg.ghonim || true
           echo "== analyze"; flutter analyze | tee analyze.txt
           echo "== build"; flutter build apk --release
           ls -l build/app/outputs/flutter-apk/
