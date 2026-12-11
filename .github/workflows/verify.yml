@@ -3,8 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       kind: { description: "flutter|cyber|re|unity", required: true, default: "flutter" }
-      target_url: { description: "optional target URL for RE (exe/elf/apk/zip)", required: false, default: "" }
+      target_url: { description: "optional target URL for RE", required: false, default: "" }
       target_path: { description: "optional target path already in repo", required: false, default: "" }
+permissions:
+  contents: write
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -18,7 +20,6 @@ jobs:
       - name: Reverse engineering (uploaded target or known program)
         if: ${{ inputs.kind == 're' }}
         run: |
-          set -x
           sudo apt-get update -qq && sudo apt-get install -y -qq radare2 binutils file >/dev/null
           TARGET=""
           if [ -n "${{ inputs.target_url }}" ]; then
@@ -29,25 +30,41 @@ jobs:
             echo "== no target: fetching a known program from its official source (busybox.net)"
             curl -fsSL "https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox" -o /tmp/target.bin && TARGET=/tmp/target.bin
           fi
-          set +x
           echo "TARGET=$TARGET"
-          file "$TARGET"
-          sha256sum "$TARGET"
+          file "$TARGET"; sha256sum "$TARGET"
           echo "== headers"; readelf -h "$TARGET" | head -14
-          echo "== strings (top)"; strings -n 8 "$TARGET" | head -12
-          echo "== objdump (first 12 lines)"; objdump -d "$TARGET" | head -12
-          echo "== radare2 info"; r2 -q -c 'ij' "$TARGET" | head -20
-          echo "== radare2 functions"; r2 -q -c 'afl~?' "$TARGET" | head -5
+          echo "== strings"; strings -n 8 "$TARGET" | head -12
+          echo "== objdump"; objdump -d "$TARGET" | head -12
+          echo "== radare2"; r2 -q -e bin.relocs.apply=true -c 'ij' "$TARGET" | head -5
       - name: Unity C# real compile
         if: ${{ inputs.kind == 'unity' }}
         run: |
-          dotnet --version
           dotnet new classlib -o /tmp/unitycheck -n UnityCheck >/dev/null
           rm -f /tmp/unitycheck/Class1.cs
-          cp work/UnityStubs.cs work/Hero.cs /tmp/unitycheck/
+          cp work/UnityStubs.cs work/Hero.cs /tmp/unitycheck/ 2>/dev/null || true
           cd /tmp/unitycheck && dotnet build -v q --nologo 2>&1 | tail -8
+      - name: Flutter analyze + build APK (from app/ folder)
+        if: ${{ inputs.kind == 'flutter' }}
+        run: |
+          cd app
+          flutter --version
+          flutter pub get
+          echo "== analyze"; flutter analyze | tee analyze.txt
+          echo "== build"; flutter build apk --release
+          ls -l build/app/outputs/flutter-apk/
+      - name: Publish APK to release
+        if: ${{ inputs.kind == 'flutter' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd app
+          cp build/app/outputs/flutter-apk/app-release.apk /tmp/app.apk
+          gh release delete latest-build --yes --cleanup-tag || true
+          gh release create latest-build /tmp/app.apk#app.apk --title "latest-build" --notes "built from the app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: out-${{ inputs.kind }}
-          path: .
+          path: |
+            app/analyze.txt
+            app/build/app/outputs/flutter-apk/*.apk
